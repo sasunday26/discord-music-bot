@@ -61,7 +61,7 @@ const parseBandGain = (rawGain: string): Result<number, BandParseError> => {
 
 	const gain = Number(rawGain);
 	return Number.isFinite(gain) && gain >= -0.25 && gain <= 1
-		? ok(gain)
+		? ok(gain === 0 ? 0 : gain)
 		: err("out-of-range");
 };
 
@@ -139,8 +139,12 @@ const toLavalinkFilters = (filters: FilterState): LavalinkFilters => {
 
 export {
 	buildSlowReverb,
+	type LavalinkBand,
+	type LavalinkFilters,
 	mergeEqualizer,
 	mergeTimescale,
+	type ParseError,
 	parseEqualizerSettings,
+	type SlowReverbParams,
 	toLavalinkFilters,
 };
