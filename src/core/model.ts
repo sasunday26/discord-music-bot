@@ -281,7 +281,7 @@ type PlaybackState =
 	  };
 
 type FilterState = {
-	readonly equalizer: ReadonlyMap<number, number>;
+	readonly equalizer: Readonly<Record<number, number>>;
 	readonly timescale?: { readonly speed: number; readonly pitch: number };
 	readonly pluginFilters?: {
 		readonly echo?: { readonly echoLength: number; readonly decay: number };
@@ -304,7 +304,7 @@ type GuildSession = {
 };
 
 type BotState = {
-	readonly guilds: ReadonlyMap<string, GuildSession>;
+	readonly guilds: Readonly<Record<string, GuildSession>>;
 };
 
 export {

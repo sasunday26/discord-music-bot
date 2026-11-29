@@ -14,7 +14,7 @@ const session: GuildSession = {
 	state: { status: "idle" },
 	queue: [],
 	volume: 100,
-	filters: { equalizer: new Map() },
+	filters: { equalizer: {} },
 	emptySinceMs: undefined,
 };
 
