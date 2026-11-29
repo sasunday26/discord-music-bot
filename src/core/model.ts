@@ -281,14 +281,18 @@ type PlaybackState =
 	  };
 
 type FilterState = {
-	readonly equalizer: Readonly<Record<number, number>>;
-	readonly timescale?: { readonly speed: number; readonly pitch: number };
-	readonly pluginFilters?: {
-		readonly echo?: { readonly echoLength: number; readonly decay: number };
-		readonly "low-pass"?: {
-			readonly cutoffFrequency: number;
-			readonly boostFactor: number;
-		};
+	readonly equalizer: Equalizer;
+	readonly timescale?: Timescale;
+	readonly pluginFilters?: PluginFilters;
+};
+
+type Equalizer = Readonly<Record<number, number>>;
+type Timescale = { readonly speed: number; readonly pitch: number };
+type PluginFilters = {
+	readonly echo?: { readonly echoLength: number; readonly decay: number };
+	readonly "low-pass"?: {
+		readonly cutoffFrequency: number;
+		readonly boostFactor: number;
 	};
 };
 
@@ -315,17 +319,20 @@ export {
 	type Effect,
 	type EmbedData,
 	type EmbedField,
+	type Equalizer,
 	type Event,
 	type FilterState,
 	type GuildSession,
 	type HandlerEffect,
 	type LoadResult,
 	type PlaybackState,
+	type PluginFilters,
 	type PositionAnchor,
 	type PresenceData,
 	type ReconcileEffect,
 	TIMER_KINDS,
 	type TimerKind,
+	type Timescale,
 	TRACK_END_REASONS,
 	type Track,
 	type TrackEndReason,
