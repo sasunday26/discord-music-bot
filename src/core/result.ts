@@ -78,9 +78,16 @@ const foldM = <Acc, T, E>(
 const mapM = <T, U, E>(
 	array: readonly T[],
 	f: (value: T) => Result<U, E>,
-): Result<readonly U[], E> =>
-	foldM<U[], T, E>(array, [], (acc, value) =>
-		f(value).map((fValue) => [...acc, fValue]),
-	);
+): Result<readonly U[], E> => {
+	const out: U[] = [];
+
+	for (const x of array) {
+		const next = f(x);
+		if (next.isErr()) return err(next.error);
+		out.push(next.value);
+	}
+
+	return ok(out);
+};
 
 export { err, foldM, mapM, ok, type Result };
