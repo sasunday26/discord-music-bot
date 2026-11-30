@@ -5,7 +5,7 @@ import {
 } from "discord-api-types/v10";
 import type { GuardPolicy } from "./guards.ts";
 import { COMMAND_NAMES, type CommandName } from "./model.ts";
-import { err, ok, type Result } from "./result.ts";
+import { err, foldM, ok, type Result } from "./result.ts";
 
 type CommandSpec = {
 	readonly description: string;
@@ -61,19 +61,12 @@ type OptionError = {
 const parseOptions = <O extends OptionSpecs>(
 	options: O,
 	rawArgs: RawArgs,
-): Result<ArgsOf<O>, OptionError> => {
-	const initial: Result<Record<string, unknown>, OptionError> = ok({});
-	const parsed = Object.entries(options).reduce(
-		(acc, [optionName, spec]) =>
-			acc.andThen((obj) =>
-				parseOption(spec, rawArgs[optionName])
-					.mapErr((problem) => ({ optionName, problem }))
-					.map((value) => ({ ...obj, [optionName]: value })),
-			),
-		initial,
-	);
-	return parsed as Result<ArgsOf<O>, OptionError>;
-};
+): Result<ArgsOf<O>, OptionError> =>
+	foldM(Object.entries(options), {}, (acc, [name, spec]) =>
+		parseOption(spec, rawArgs[name])
+			.mapErr((problem) => ({ optionName: name, problem }))
+			.map((value) => ({ ...acc, [name]: value })),
+	) as Result<ArgsOf<O>, OptionError>;
 
 const parseOption = (
 	option: OptionSpec,

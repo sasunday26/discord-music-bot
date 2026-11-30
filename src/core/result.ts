@@ -61,4 +61,22 @@ class Err<T, E> {
 	}
 }
 
-export { err, ok, type Result };
+const foldM = <Acc, T, E>(
+	array: readonly T[],
+	initial: Acc,
+	f: (acc: Acc, value: T) => Result<Acc, E>,
+): Result<Acc, E> =>
+	array.reduce<Result<Acc, E>>(
+		(acc, x) => acc.andThen((accValue) => f(accValue, x)),
+		ok(initial),
+	);
+
+const mapM = <T, U, E>(
+	array: readonly T[],
+	f: (value: T) => Result<U, E>,
+): Result<readonly U[], E> =>
+	foldM<U[], T, E>(array, [], (acc, value) =>
+		f(value).map((fValue) => [...acc, fValue]),
+	);
+
+export { err, foldM, mapM, ok, type Result };

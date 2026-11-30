@@ -4,7 +4,7 @@ import type {
 	PluginFilters,
 	Timescale,
 } from "./model.ts";
-import { err, ok, type Result } from "./result.ts";
+import { err, foldM, mapM, ok, type Result } from "./result.ts";
 
 type Band = { readonly index: number; readonly gain: number };
 type ParseError = "empty-string" | BandParseError | "duplicate-bands";
@@ -25,16 +25,7 @@ const splitBands = (
 
 const parseBands = (
 	rawBands: readonly string[],
-): Result<readonly Band[], BandParseError> => {
-	const initial: Result<readonly Band[], BandParseError> = ok([]);
-	return rawBands.reduce(
-		(acc, rawBand) =>
-			acc.andThen((list) => {
-				return parseBand(rawBand).map((band) => [...list, band]);
-			}),
-		initial,
-	);
-};
+): Result<readonly Band[], BandParseError> => mapM(rawBands, parseBand);
 
 const parseBand = (rawBand: string): Result<Band, BandParseError> => {
 	const [rawIndex, rawGain, ...rest] = rawBand.split(":");
@@ -67,17 +58,11 @@ const parseBandGain = (rawGain: string): Result<number, BandParseError> => {
 
 const toEqualizer = (
 	bands: readonly Band[],
-): Result<Equalizer, "duplicate-bands"> => {
-	const initial: Result<Equalizer, "duplicate-bands"> = ok({});
-	return bands.reduce(
-		(acc, band) =>
-			acc.andThen((eq) => {
-				if (Object.hasOwn(eq, band.index)) return err("duplicate-bands");
-				return ok({ ...eq, [band.index]: band.gain });
-			}),
-		initial,
-	);
-};
+): Result<Equalizer, "duplicate-bands"> =>
+	foldM(bands, {}, (acc, band) => {
+		if (Object.hasOwn(acc, band.index)) return err("duplicate-bands");
+		return ok({ ...acc, [band.index]: band.gain });
+	});
 
 const mergeEqualizer = (
 	current: FilterState,
