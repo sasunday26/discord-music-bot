@@ -65,11 +65,15 @@ const foldM = <Acc, T, E>(
 	array: readonly T[],
 	initial: Acc,
 	f: (acc: Acc, value: T) => Result<Acc, E>,
-): Result<Acc, E> =>
-	array.reduce<Result<Acc, E>>(
-		(acc, x) => acc.andThen((accValue) => f(accValue, x)),
-		ok(initial),
-	);
+): Result<Acc, E> => {
+	let acc = initial;
+	for (const x of array) {
+		const next = f(acc, x);
+		if (next.isErr()) return next;
+		acc = next.value;
+	}
+	return ok(acc);
+};
 
 const mapM = <T, U, E>(
 	array: readonly T[],
