@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
-import { err, ok, type Result } from "./result.ts";
+import { err, foldM, mapM, ok, type Result } from "./result.ts";
 
 const succeeded: Result<number, "boom"> = ok(2);
 const failed: Result<number, "boom"> = err("boom");
@@ -115,6 +115,90 @@ describe("andThen", () => {
 
 		expect(ok(-1).andThen(positive).andThen(next)).toEqual(err("not-positive"));
 		expect(next).not.toHaveBeenCalled();
+	});
+});
+
+describe("foldM", () => {
+	const numbers = Array.from({ length: 10 }, (_, i) => i);
+
+	it("returns a result with the sum", () => {
+		expect(foldM(numbers, 0, (acc, value) => ok(acc + value))).toEqual(ok(45));
+	});
+
+	it("returns the initial value for an empty array without calling f", () => {
+		const f = vi.fn((acc: number, value: number) => ok(acc + value));
+
+		expect(foldM([], 7, f)).toEqual(ok(7));
+		expect(f).not.toHaveBeenCalled();
+	});
+
+	it("folds from left to right", () => {
+		expect(foldM(["a", "b", "c"], "", (acc, value) => ok(acc + value))).toEqual(
+			ok("abc"),
+		);
+	});
+
+	it("can accumulate into a different type", () => {
+		const total = foldM(["a", "bb", "ccc"], 0, (acc, value) =>
+			ok(acc + value.length),
+		);
+
+		expect(total).toEqual(ok(6));
+		expectTypeOf(total).toEqualTypeOf<Result<number, never>>();
+	});
+
+	const sumBelowThree = (acc: number, value: number) =>
+		value < 3 ? ok(acc + value) : err("too-big");
+
+	it("returns the first error and stops calling f", () => {
+		const f = vi.fn(sumBelowThree);
+
+		expect(foldM(numbers, 0, f)).toEqual(err("too-big"));
+		expect(f).toHaveBeenCalledTimes(4);
+	});
+
+	it("infers the error type from f", () => {
+		expectTypeOf(foldM(numbers, 0, sumBelowThree)).toEqualTypeOf<
+			Result<number, "too-big">
+		>();
+	});
+});
+
+describe("mapM", () => {
+	const numbers = Array.from({ length: 10 }, (_, i) => i);
+
+	it("returns the same values when f wraps them in ok", () => {
+		expect(mapM(numbers, (value) => ok(value))).toEqual(ok(numbers));
+	});
+
+	it("returns an empty array for an empty array without calling f", () => {
+		const f = vi.fn((value: number) => ok(value));
+
+		expect(mapM([], f)).toEqual(ok([]));
+		expect(f).not.toHaveBeenCalled();
+	});
+
+	it("maps values in order and can change their type", () => {
+		const lengths = mapM(["a", "bb", "ccc"], (value) => ok(value.length));
+
+		expect(lengths).toEqual(ok([1, 2, 3]));
+		expectTypeOf(lengths).toEqualTypeOf<Result<readonly number[], never>>();
+	});
+
+	const parseDigits = (value: string) =>
+		/^\d+$/.test(value) ? ok(Number(value)) : err("not-a-number");
+
+	it("returns the first error and stops calling f", () => {
+		const f = vi.fn(parseDigits);
+
+		expect(mapM(["1", "x", "y"], f)).toEqual(err("not-a-number"));
+		expect(f).toHaveBeenCalledTimes(2);
+	});
+
+	it("infers the error type from f", () => {
+		expectTypeOf(mapM(["1"], parseDigits)).toEqualTypeOf<
+			Result<readonly number[], "not-a-number">
+		>();
 	});
 });
 
