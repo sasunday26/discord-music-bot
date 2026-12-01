@@ -31,24 +31,60 @@ type LoadResult =
 	  }
 	| { readonly kind: "error" };
 
-const COMMAND_NAMES = [
-	"play",
-	"pause",
-	"resume",
-	"skip",
-	"shut_the_fuck_up",
-	"seek",
-	"now_playing",
-	"queue",
-	"clear",
-	"volume",
-	"equalizer",
-	"speed",
-	"slowreverb",
-	"reset_filters",
-	"outro",
-] as const;
-type CommandName = (typeof COMMAND_NAMES)[number];
+type CommandName = Command["kind"];
+type Command =
+	| {
+			readonly kind: "play";
+			readonly query: string;
+	  }
+	| {
+			readonly kind: "pause";
+	  }
+	| {
+			readonly kind: "resume";
+	  }
+	| {
+			readonly kind: "skip";
+	  }
+	| {
+			readonly kind: "shut_the_fuck_up";
+	  }
+	| {
+			readonly kind: "seek";
+			readonly position: string;
+	  }
+	| {
+			readonly kind: "now_playing";
+	  }
+	| {
+			readonly kind: "queue";
+	  }
+	| {
+			readonly kind: "clear";
+	  }
+	| {
+			readonly kind: "volume";
+			readonly volume: number;
+	  }
+	| {
+			readonly kind: "equalizer";
+			readonly settings: string;
+	  }
+	| {
+			readonly kind: "speed";
+			readonly speed: number;
+			readonly pitch: number;
+	  }
+	| {
+			readonly kind: "slowreverb";
+			readonly speed: number;
+			readonly pitch: number;
+			readonly echoLength: number;
+			readonly decay: number;
+			readonly cutoff: number;
+	  }
+	| { readonly kind: "reset_filters" }
+	| { readonly kind: "outro" };
 
 const TRACK_END_REASONS = [
 	"finished",
@@ -313,7 +349,7 @@ type BotState = {
 
 export {
 	type BotState,
-	COMMAND_NAMES,
+	type Command,
 	type CommandCtx,
 	type CommandName,
 	type Effect,

@@ -4,24 +4,192 @@ import {
 	type RESTPostAPIChatInputApplicationCommandsJSONBody,
 } from "discord-api-types/v10";
 import type { GuardPolicy } from "./guards.ts";
-import { COMMAND_NAMES, type CommandName } from "./model.ts";
-import { err, foldM, ok, type Result } from "./result.ts";
+import type { Command, CommandName } from "./model.ts";
+import { err, ok, type Result } from "./result.ts";
+
+const COMMAND_SPECS = {
+	play: {
+		description: "play a track or add it to queue if already playing",
+		guard: "new-or-existing-session",
+		options: [
+			{
+				name: "query",
+				kind: "string",
+				description: "track url or name",
+				required: true,
+			},
+		],
+	},
+	pause: {
+		description: "pause the current playing track",
+		guard: "existing-session",
+		options: [],
+	},
+	resume: {
+		description: "resume the current playing track",
+		guard: "existing-session",
+		options: [],
+	},
+	skip: {
+		description: "skip the current track",
+		guard: "existing-session",
+		options: [],
+	},
+	shut_the_fuck_up: {
+		description: "stop playback and leave the voice channel",
+		guard: "existing-session",
+		options: [],
+	},
+	seek: {
+		description: "seek to a position in the current track",
+		guard: "existing-session",
+		options: [
+			{
+				name: "position",
+				kind: "string",
+				description: "timestamp (HH:MM:SS, MM:SS, or seconds)",
+				required: true,
+			},
+		],
+	},
+	now_playing: {
+		description: "show the current playing track",
+		guard: "existing-session",
+		options: [],
+	},
+	queue: {
+		description: "show the queue",
+		guard: "existing-session",
+		options: [],
+	},
+	clear: {
+		description: "clear the queue (doesn't stop the current track)",
+		guard: "existing-session",
+		options: [],
+	},
+	volume: {
+		description: "set the playback volume",
+		guard: "existing-session",
+		options: [
+			{
+				name: "volume",
+				kind: "int",
+				description: "volume level (0 to 1000)",
+				required: true,
+				min: { kind: "gte", value: 0 },
+				max: 1000,
+			},
+		],
+	},
+	equalizer: {
+		description: "adjust equalizer bands",
+		guard: "existing-session",
+		options: [
+			{
+				name: "settings",
+				kind: "string",
+				description:
+					"space-separated band:gain pairs (band 0-14, gain -0.25 to 1.0)",
+				required: true,
+			},
+		],
+	},
+	speed: {
+		description: "adjust playback speed and pitch",
+		guard: "existing-session",
+		options: [
+			{
+				name: "speed",
+				kind: "number",
+				description: "playback speed multiplier (> 0)",
+				required: true,
+				min: { kind: "gt", value: 0 },
+			},
+			{
+				name: "pitch",
+				kind: "number",
+				description: "playback pitch multiplier (> 0)",
+				default: 1.0,
+				min: { kind: "gt", value: 0 },
+			},
+		],
+	},
+	slowreverb: {
+		description: "apply slowed and reverb effect",
+		guard: "existing-session",
+		options: [
+			{
+				name: "speed",
+				kind: "number",
+				description: "playback speed multiplier (0.1 to 2.0)",
+				default: 0.85,
+				min: { kind: "gte", value: 0.1 },
+				max: 2.0,
+			},
+			{
+				name: "pitch",
+				kind: "number",
+				description: "playback pitch multiplier (0.1 to 2.0)",
+				default: 0.85,
+				min: { kind: "gte", value: 0.1 },
+				max: 2.0,
+			},
+			{
+				name: "echo_length",
+				kind: "number",
+				description: "echo length (0 to 1)",
+				default: 0.15,
+				min: { kind: "gte", value: 0 },
+				max: 1,
+			},
+			{
+				name: "decay",
+				kind: "number",
+				description: "echo decay (0 to 1)",
+				default: 0.4,
+				min: { kind: "gte", value: 0 },
+				max: 1,
+			},
+			{
+				name: "cutoff",
+				kind: "number",
+				description: "low-pass cutoff frequency in Hz (100 to 20000)",
+				default: 1500,
+				min: { kind: "gte", value: 100 },
+				max: 20000,
+			},
+		],
+	},
+	reset_filters: {
+		description: "reset all audio filters and volume",
+		guard: "existing-session",
+		options: [],
+	},
+	outro: {
+		description: "play the outro and disconnect everyone",
+		guard: "existing-session",
+		options: [],
+	},
+} as const satisfies Record<CommandName, CommandSpec>;
 
 type CommandSpec = {
 	readonly description: string;
 	readonly guard: GuardPolicy;
-	readonly options: OptionSpecs;
+	readonly options: readonly OptionSpec[];
 };
 
-type OptionSpecs = Readonly<Record<string, OptionSpec>>;
+type OptionSpec = StringOptionSpec | NumberOptionSpec;
 
-type OptionSpec =
+type StringOptionSpec = {
+	readonly name: string;
+	readonly kind: "string";
+	readonly description: string;
+	readonly required: true;
+};
+
+type NumberOptionSpec =
 	| {
-			readonly kind: "string";
-			readonly description: string;
-			readonly required: true;
-	  }
-	| {
+			readonly name: string;
 			readonly kind: "int" | "number";
 			readonly description: string;
 			readonly required: true;
@@ -29,6 +197,7 @@ type OptionSpec =
 			readonly max?: number;
 	  }
 	| {
+			readonly name: string;
 			readonly kind: "int" | "number";
 			readonly description: string;
 			readonly default: number;
@@ -39,18 +208,6 @@ type OptionSpec =
 
 type MinValue = { readonly kind: "gte" | "gt"; readonly value: number };
 
-type OptionValueMap = {
-	readonly string: string;
-	readonly int: number;
-	readonly number: number;
-};
-
-type ArgsOf<O extends OptionSpecs> = {
-	readonly [K in keyof O]: OptionValueMap[O[K]["kind"]];
-};
-
-type RawArgs = Readonly<Record<string, unknown>>;
-
 type ParseError = "invalid-input" | "out-of-range";
 
 type OptionError = {
@@ -58,62 +215,146 @@ type OptionError = {
 	readonly problem: ParseError;
 };
 
-const parseOptions = <O extends OptionSpecs>(
-	options: O,
+type RawArgs = Readonly<Record<string, unknown>>;
+
+const parseCommand = (
+	name: CommandName,
 	rawArgs: RawArgs,
-): Result<ArgsOf<O>, OptionError> =>
-	foldM(Object.entries(options), {}, (acc, [name, spec]) =>
-		parseOption(spec, rawArgs[name])
-			.mapErr((problem) => ({ optionName: name, problem }))
-			.map((value) => ({ ...acc, [name]: value })),
-	) as Result<ArgsOf<O>, OptionError>;
+): Result<Command, OptionError> => {
+	switch (name) {
+		case "play": {
+			const [queryOption] = COMMAND_SPECS[name].options;
 
-const parseOption = (
-	option: OptionSpec,
-	raw: unknown,
-): Result<number | string, ParseError> => {
-	if (raw === undefined) {
-		return "default" in option ? ok(option.default) : err("invalid-input");
-	}
+			return parseStringOption(rawArgs, queryOption).map((query) => ({
+				kind: name,
+				query,
+			}));
+		}
 
-	switch (option.kind) {
-		case "string":
-			return parseStringOption(raw);
+		case "seek": {
+			const [positionOption] = COMMAND_SPECS[name].options;
 
-		case "int":
-			return parseIntOption(option, raw);
+			return parseStringOption(rawArgs, positionOption).map((position) => ({
+				kind: name,
+				position,
+			}));
+		}
 
-		case "number":
-			return parseNumberOption(option, raw);
+		case "volume": {
+			const [volumeOption] = COMMAND_SPECS[name].options;
+
+			return parseNumberOption(rawArgs, volumeOption).map((volume) => ({
+				kind: name,
+				volume,
+			}));
+		}
+
+		case "equalizer": {
+			const [settingsOption] = COMMAND_SPECS[name].options;
+
+			return parseStringOption(rawArgs, settingsOption).map((settings) => ({
+				kind: name,
+				settings,
+			}));
+		}
+
+		case "speed": {
+			const [speedOption, pitchOption] = COMMAND_SPECS[name].options;
+
+			const speed = parseNumberOption(rawArgs, speedOption);
+			if (speed.isErr()) return err(speed.error);
+
+			const pitch = parseNumberOption(rawArgs, pitchOption);
+			if (pitch.isErr()) return err(pitch.error);
+
+			return ok({
+				kind: name,
+				speed: speed.value,
+				pitch: pitch.value,
+			});
+		}
+
+		case "slowreverb": {
+			const [
+				speedOption,
+				pitchOption,
+				echoLengthOption,
+				decayOption,
+				cutoffOption,
+			] = COMMAND_SPECS[name].options;
+
+			const speed = parseNumberOption(rawArgs, speedOption);
+			if (speed.isErr()) return err(speed.error);
+
+			const pitch = parseNumberOption(rawArgs, pitchOption);
+			if (pitch.isErr()) return err(pitch.error);
+
+			const echoLength = parseNumberOption(rawArgs, echoLengthOption);
+			if (echoLength.isErr()) return err(echoLength.error);
+
+			const decay = parseNumberOption(rawArgs, decayOption);
+			if (decay.isErr()) return err(decay.error);
+
+			const cutoff = parseNumberOption(rawArgs, cutoffOption);
+			if (cutoff.isErr()) return err(cutoff.error);
+
+			return ok({
+				kind: name,
+				speed: speed.value,
+				pitch: pitch.value,
+				echoLength: echoLength.value,
+				decay: decay.value,
+				cutoff: cutoff.value,
+			});
+		}
+
+		case "pause":
+		case "resume":
+		case "skip":
+		case "shut_the_fuck_up":
+		case "now_playing":
+		case "queue":
+		case "clear":
+		case "reset_filters":
+		case "outro":
+			return ok({ kind: name });
 	}
 };
 
-const parseStringOption = (raw: unknown): Result<string, ParseError> => {
-	if (typeof raw !== "string") return err("invalid-input");
+const parseStringOption = (
+	rawArgs: RawArgs,
+	option: StringOptionSpec,
+): Result<string, OptionError> => {
+	const raw = rawArgs[option.name];
+	if (typeof raw !== "string")
+		return err({ optionName: option.name, problem: "invalid-input" });
+
 	const value = raw.trim();
-	return value === "" ? err("invalid-input") : ok(value);
+	return value === ""
+		? err({ optionName: option.name, problem: "invalid-input" })
+		: ok(value);
 };
-
-const parseIntOption = (
-	option: Extract<OptionSpec, { kind: "int" | "number" }>,
-	raw: unknown,
-): Result<number, ParseError> =>
-	parseNumber(raw)
-		.andThen(requireSafeInteger)
-		.andThen((v) => checkMin(v, option.min))
-		.andThen((v) => checkMax(v, option.max));
 
 const parseNumberOption = (
-	option: Extract<OptionSpec, { kind: "int" | "number" }>,
-	raw: unknown,
-): Result<number, ParseError> =>
-	parseNumber(raw)
+	rawArgs: RawArgs,
+	option: NumberOptionSpec,
+): Result<number, OptionError> => {
+	const raw = rawArgs[option.name];
+	if (raw === undefined)
+		return "default" in option
+			? ok(option.default)
+			: err({ optionName: option.name, problem: "invalid-input" });
+
+	return parseNumber(raw)
+		.andThen(option.kind === "int" ? requireSafeInteger : ok)
 		.andThen((v) => checkMin(v, option.min))
-		.andThen((v) => checkMax(v, option.max));
+		.andThen((v) => checkMax(v, option.max))
+		.mapErr((e) => ({ optionName: option.name, problem: e }));
+};
 
 const parseNumber = (raw: unknown): Result<number, ParseError> =>
 	typeof raw === "number" && Number.isFinite(raw)
-		? ok(raw)
+		? ok(raw === 0 ? 0 : raw)
 		: err("invalid-input");
 
 const requireSafeInteger = (value: number): Result<number, ParseError> =>
@@ -140,60 +381,34 @@ const checkMax = (
 	return value > max ? err("out-of-range") : ok(value);
 };
 
-type OptionsByCommand = {
-	readonly [K in CommandName]: (typeof COMMAND_SPECS)[K]["options"];
-};
-
-type CommandHandlers<R> = {
-	readonly [K in CommandName]: (args: ArgsOf<OptionsByCommand[K]>) => R;
-};
-
-const runCommand = <K extends CommandName, R>(
-	name: K,
-	rawArgs: RawArgs,
-	handlers: CommandHandlers<R>,
-): Result<R, OptionError> =>
-	parseArgs(name, rawArgs).map((args) => handlers[name](args));
-
-const parseArgs = <K extends CommandName>(
-	name: K,
-	rawArgs: RawArgs,
-): Result<ArgsOf<OptionsByCommand[K]>, OptionError> => {
-	const specs: {
-		readonly [C in CommandName]: { readonly options: OptionsByCommand[C] };
-	} = COMMAND_SPECS;
-	return parseOptions(specs[name].options, rawArgs);
-};
+const isCommandName = (name: string): name is CommandName =>
+	Object.hasOwn(COMMAND_SPECS, name);
 
 const toDiscordCommandsJson = (
 	specs: Readonly<Record<CommandName, CommandSpec>>,
 ): RESTPostAPIChatInputApplicationCommandsJSONBody[] =>
-	COMMAND_NAMES.map((n) => toDiscordCommand(n, specs[n]));
+	Object.keys(specs)
+		.filter(isCommandName)
+		.map((name) => toDiscordCommand(name, specs[name]));
 
 const toDiscordCommand = (
 	name: CommandName,
 	spec: CommandSpec,
 ): RESTPostAPIChatInputApplicationCommandsJSONBody => {
-	const entries = Object.entries(spec.options);
 	return {
 		name,
 		description: spec.description,
-		...(entries.length > 0
-			? {
-					options: entries.map(([optionName, option]) =>
-						toDiscordCommandOption(optionName, option),
-					),
-				}
+		...(spec.options.length > 0
+			? { options: spec.options.map(toDiscordCommandOption) }
 			: {}),
 	};
 };
 
 const toDiscordCommandOption = (
-	name: string,
 	option: OptionSpec,
 ): APIApplicationCommandOption => {
 	const base = {
-		name,
+		name: option.name,
 		description: option.description,
 		required: option.required ?? false,
 	};
@@ -220,172 +435,12 @@ const toDiscordCommandOption = (
 	}
 };
 
-const COMMAND_SPECS = {
-	play: {
-		description: "play a track or add it to queue if already playing",
-		guard: "new-or-existing-session",
-		options: {
-			query: {
-				kind: "string",
-				description: "track url or name",
-				required: true,
-			},
-		},
-	},
-	pause: {
-		description: "pause the current playing track",
-		guard: "existing-session",
-		options: {},
-	},
-	resume: {
-		description: "resume the current playing track",
-		guard: "existing-session",
-		options: {},
-	},
-	now_playing: {
-		description: "show the current playing track",
-		guard: "existing-session",
-		options: {},
-	},
-	queue: {
-		description: "show the queue",
-		guard: "existing-session",
-		options: {},
-	},
-	clear: {
-		description: "clear the queue (doesn't stop the current track)",
-		guard: "existing-session",
-		options: {},
-	},
-	skip: {
-		description: "skip the current track",
-		guard: "existing-session",
-		options: {},
-	},
-	shut_the_fuck_up: {
-		description: "stop playback and leave the voice channel",
-		guard: "existing-session",
-		options: {},
-	},
-	seek: {
-		description: "seek to a position in the current track",
-		guard: "existing-session",
-		options: {
-			position: {
-				kind: "string",
-				description: "timestamp (HH:MM:SS, MM:SS, or seconds)",
-				required: true,
-			},
-		},
-	},
-	volume: {
-		description: "set the playback volume",
-		guard: "existing-session",
-		options: {
-			volume: {
-				kind: "int",
-				description: "volume level (0 to 1000)",
-				required: true,
-				min: { kind: "gte", value: 0 },
-				max: 1000,
-			},
-		},
-	},
-	equalizer: {
-		description: "adjust equalizer bands",
-		guard: "existing-session",
-		options: {
-			settings: {
-				kind: "string",
-				description:
-					"space-separated band:gain pairs (band 0-14, gain -0.25 to 1.0)",
-				required: true,
-			},
-		},
-	},
-	speed: {
-		description: "adjust playback speed and pitch",
-		guard: "existing-session",
-		options: {
-			speed: {
-				kind: "number",
-				description: "playback speed multiplier (> 0)",
-				required: true,
-				min: { kind: "gt", value: 0 },
-			},
-			pitch: {
-				kind: "number",
-				description: "playback pitch multiplier (> 0)",
-				default: 1.0,
-				min: { kind: "gt", value: 0 },
-			},
-		},
-	},
-	slowreverb: {
-		description: "apply slowed and reverb effect",
-		guard: "existing-session",
-		options: {
-			speed: {
-				kind: "number",
-				description: "playback speed multiplier (0.1 to 2.0)",
-				default: 0.85,
-				min: { kind: "gte", value: 0.1 },
-				max: 2.0,
-			},
-			pitch: {
-				kind: "number",
-				description: "playback pitch multiplier (0.1 to 2.0)",
-				default: 0.85,
-				min: { kind: "gte", value: 0.1 },
-				max: 2.0,
-			},
-			echo_length: {
-				kind: "number",
-				description: "echo length (0 to 1)",
-				default: 0.15,
-				min: { kind: "gte", value: 0 },
-				max: 1,
-			},
-			decay: {
-				kind: "number",
-				description: "echo decay (0 to 1)",
-				default: 0.4,
-				min: { kind: "gte", value: 0 },
-				max: 1,
-			},
-			cutoff: {
-				kind: "number",
-				description: "low-pass cutoff frequency in Hz (100 to 20000)",
-				default: 1500,
-				min: { kind: "gte", value: 100 },
-				max: 20000,
-			},
-		},
-	},
-	reset_filters: {
-		description: "reset all audio filters and volume",
-		guard: "existing-session",
-		options: {},
-	},
-	outro: {
-		description: "play the outro and disconnect everyone",
-		guard: "existing-session",
-		options: {},
-	},
-} as const satisfies Record<CommandName, CommandSpec>;
-
 export {
-	type ArgsOf,
 	COMMAND_SPECS,
-	type CommandHandlers,
 	type CommandSpec,
 	type OptionError,
 	type OptionSpec,
-	type OptionSpecs,
-	type OptionsByCommand,
 	type ParseError,
-	parseArgs,
-	type RawArgs,
-	runCommand,
+	parseCommand,
 	toDiscordCommandsJson,
 };

@@ -1,13 +1,11 @@
 import { ApplicationCommandOptionType } from "discord-api-types/v10";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
 	COMMAND_SPECS,
-	type CommandHandlers,
-	parseArgs,
-	runCommand,
+	parseCommand,
 	toDiscordCommandsJson,
 } from "./command-specs.ts";
-import { COMMAND_NAMES, type CommandName } from "./model.ts";
+import type { CommandName } from "./model.ts";
 import { err, ok } from "./result.ts";
 
 const ARGLESS_COMMANDS = [
@@ -22,12 +20,54 @@ const ARGLESS_COMMANDS = [
 	"outro",
 ] as const satisfies readonly CommandName[];
 
+describe("COMMAND_SPECS", () => {
+	it("lets only play start a new session", () => {
+		const guards = Object.fromEntries(
+			Object.entries(COMMAND_SPECS).map(([name, spec]) => [name, spec.guard]),
+		);
+
+		expect(guards).toEqual({
+			play: "new-or-existing-session",
+			pause: "existing-session",
+			resume: "existing-session",
+			skip: "existing-session",
+			shut_the_fuck_up: "existing-session",
+			seek: "existing-session",
+			now_playing: "existing-session",
+			queue: "existing-session",
+			clear: "existing-session",
+			volume: "existing-session",
+			equalizer: "existing-session",
+			speed: "existing-session",
+			slowreverb: "existing-session",
+			reset_filters: "existing-session",
+			outro: "existing-session",
+		});
+	});
+});
+
 describe("toDiscordCommandsJson", () => {
 	const json = toDiscordCommandsJson(COMMAND_SPECS);
 	const byName = new Map(json.map((command) => [command.name, command]));
 
-	it("emits all commands in COMMAND_NAMES order", () => {
-		expect(json.map((command) => command.name)).toEqual([...COMMAND_NAMES]);
+	it("emits every command in declaration order", () => {
+		expect(json.map((command) => command.name)).toEqual([
+			"play",
+			"pause",
+			"resume",
+			"skip",
+			"shut_the_fuck_up",
+			"seek",
+			"now_playing",
+			"queue",
+			"clear",
+			"volume",
+			"equalizer",
+			"speed",
+			"slowreverb",
+			"reset_filters",
+			"outro",
+		]);
 	});
 
 	it.each(ARGLESS_COMMANDS)("omits options for %s", (name) => {
@@ -139,16 +179,38 @@ describe("toDiscordCommandsJson", () => {
 			},
 		]);
 	});
+
+	it.each([
+		["int", ApplicationCommandOptionType.Integer],
+		["number", ApplicationCommandOptionType.Number],
+	] as const)("omits bounds for an unbounded %s option", (kind, type) => {
+		const json = toDiscordCommandsJson({
+			...COMMAND_SPECS,
+			volume: {
+				description: "unbounded",
+				guard: "existing-session",
+				options: [
+					{ name: "value", kind, description: "any value", required: true },
+				],
+			},
+		});
+
+		expect(json.find((command) => command.name === "volume")?.options).toEqual([
+			{ name: "value", description: "any value", required: true, type },
+		]);
+	});
 });
 
-describe("parseArgs", () => {
+describe("parseCommand", () => {
 	describe.each(ARGLESS_COMMANDS)("%s", (name) => {
-		it("returns empty object for empty rawArgs", () => {
-			expect(parseArgs(name, {})).toEqual(ok({}));
+		it("parses empty rawArgs", () => {
+			expect(parseCommand(name, {})).toEqual(ok({ kind: name }));
 		});
 
 		it("ignores unknown extra keys", () => {
-			expect(parseArgs(name, { extra: "ignored", count: 1 })).toEqual(ok({}));
+			expect(parseCommand(name, { extra: "ignored", count: 1 })).toEqual(
+				ok({ kind: name }),
+			);
 		});
 	});
 
@@ -157,22 +219,22 @@ describe("parseArgs", () => {
 		["seek", "position"],
 		["equalizer", "settings"],
 	] as const)("%s (%s)", (name, optionName) => {
-		it("trims surrounding whitespace", () => {
-			expect(parseArgs(name, { [optionName]: "  hello world  " })).toEqual(
-				ok({ [optionName]: "hello world" }),
+		it("trims surrounding whitespace and keeps inner whitespace", () => {
+			expect(parseCommand(name, { [optionName]: "  hello world  " })).toEqual(
+				ok({ kind: name, [optionName]: "hello world" }),
 			);
 		});
 
-		it("rejects missing option", () => {
-			expect(parseArgs(name, {})).toEqual(
+		it("rejects a missing option", () => {
+			expect(parseCommand(name, {})).toEqual(
 				err({ optionName, problem: "invalid-input" }),
 			);
 		});
 
-		it.each([undefined, "", "   ", 123, null, {}])(
+		it.each([undefined, "", "   ", "\t\n", 123, null, true, {}, ["a"]])(
 			"rejects %j as invalid-input",
 			(value) => {
-				expect(parseArgs(name, { [optionName]: value })).toEqual(
+				expect(parseCommand(name, { [optionName]: value })).toEqual(
 					err({ optionName, problem: "invalid-input" }),
 				);
 			},
@@ -181,73 +243,136 @@ describe("parseArgs", () => {
 
 	describe("volume", () => {
 		it.each([0, 50, 1000])("accepts %d", (volume) => {
-			expect(parseArgs("volume", { volume })).toEqual(ok({ volume }));
+			expect(parseCommand("volume", { volume })).toEqual(
+				ok({ kind: "volume", volume }),
+			);
 		});
 
-		it("rejects missing volume", () => {
-			expect(parseArgs("volume", {})).toEqual(
+		it("rejects a missing volume", () => {
+			expect(parseCommand("volume", {})).toEqual(
 				err({ optionName: "volume", problem: "invalid-input" }),
 			);
 		});
 
 		it.each([
 			"50",
+			null,
+			true,
 			Number.NaN,
 			Number.POSITIVE_INFINITY,
+			Number.NEGATIVE_INFINITY,
 			1.5,
 			Number.MAX_SAFE_INTEGER + 1,
 		])("rejects %j as invalid-input", (volume) => {
-			expect(parseArgs("volume", { volume })).toEqual(
+			expect(parseCommand("volume", { volume })).toEqual(
 				err({ optionName: "volume", problem: "invalid-input" }),
 			);
 		});
 
 		it.each([-1, 1001])("rejects %d as out-of-range", (volume) => {
-			expect(parseArgs("volume", { volume })).toEqual(
+			expect(parseCommand("volume", { volume })).toEqual(
 				err({ optionName: "volume", problem: "out-of-range" }),
 			);
 		});
+
+		it("normalizes negative zero", () => {
+			expect(parseCommand("volume", { volume: -0 })).toEqual(
+				ok({ kind: "volume", volume: 0 }),
+			);
+		});
+
+		it.each([-0.5, 1000.5])(
+			"checks integrality before range for %d",
+			(volume) => {
+				expect(parseCommand("volume", { volume })).toEqual(
+					err({ optionName: "volume", problem: "invalid-input" }),
+				);
+			},
+		);
 	});
 
 	describe("speed", () => {
 		it("defaults pitch to 1.0 when omitted", () => {
-			expect(parseArgs("speed", { speed: 1.5 })).toEqual(
-				ok({ speed: 1.5, pitch: 1.0 }),
+			expect(parseCommand("speed", { speed: 1.5 })).toEqual(
+				ok({ kind: "speed", speed: 1.5, pitch: 1.0 }),
+			);
+		});
+
+		it("defaults pitch to 1.0 when explicitly undefined", () => {
+			expect(parseCommand("speed", { speed: 1.5, pitch: undefined })).toEqual(
+				ok({ kind: "speed", speed: 1.5, pitch: 1.0 }),
 			);
 		});
 
 		it("accepts explicit speed and pitch", () => {
-			expect(parseArgs("speed", { speed: 1.25, pitch: 0.9 })).toEqual(
-				ok({ speed: 1.25, pitch: 0.9 }),
+			expect(parseCommand("speed", { speed: 1.25, pitch: 0.9 })).toEqual(
+				ok({ kind: "speed", speed: 1.25, pitch: 0.9 }),
 			);
 		});
 
-		it("rejects missing speed as invalid-input", () => {
-			expect(parseArgs("speed", { pitch: 1.2 })).toEqual(
+		it("accepts values just above zero and has no upper bound", () => {
+			expect(
+				parseCommand("speed", { speed: Number.MIN_VALUE, pitch: 1e6 }),
+			).toEqual(ok({ kind: "speed", speed: Number.MIN_VALUE, pitch: 1e6 }));
+		});
+
+		it("rejects a missing speed as invalid-input", () => {
+			expect(parseCommand("speed", { pitch: 1.2 })).toEqual(
 				err({ optionName: "speed", problem: "invalid-input" }),
 			);
 		});
 
 		it.each([0, -0.1])("rejects speed=%d as out-of-range", (speed) => {
-			expect(parseArgs("speed", { speed })).toEqual(
+			expect(parseCommand("speed", { speed })).toEqual(
 				err({ optionName: "speed", problem: "out-of-range" }),
 			);
 		});
 
 		it.each([0, -0.1])("rejects pitch=%d as out-of-range", (pitch) => {
-			expect(parseArgs("speed", { speed: 1.0, pitch })).toEqual(
+			expect(parseCommand("speed", { speed: 1.0, pitch })).toEqual(
 				err({ optionName: "pitch", problem: "out-of-range" }),
+			);
+		});
+
+		it.each(["1", null, Number.NaN])(
+			"rejects pitch=%j as invalid-input",
+			(pitch) => {
+				expect(parseCommand("speed", { speed: 1.0, pitch })).toEqual(
+					err({ optionName: "pitch", problem: "invalid-input" }),
+				);
+			},
+		);
+
+		it("reports speed before pitch", () => {
+			expect(parseCommand("speed", { speed: 0, pitch: 0 })).toEqual(
+				err({ optionName: "speed", problem: "out-of-range" }),
 			);
 		});
 	});
 
 	describe("slowreverb", () => {
 		it("applies all defaults when rawArgs is empty", () => {
-			expect(parseArgs("slowreverb", {})).toEqual(
+			expect(parseCommand("slowreverb", {})).toEqual(
 				ok({
+					kind: "slowreverb",
 					speed: 0.85,
 					pitch: 0.85,
-					echo_length: 0.15,
+					echoLength: 0.15,
+					decay: 0.4,
+					cutoff: 1500,
+				}),
+			);
+		});
+
+		it("reads echo_length and ignores a camelCase echoLength key", () => {
+			expect(
+				parseCommand("slowreverb", { echo_length: 0.5, echoLength: 0.9 }),
+			).toEqual(
+				ok({
+					kind: "slowreverb",
+					speed: 0.85,
+					pitch: 0.85,
+					echoLength: 0.5,
 					decay: 0.4,
 					cutoff: 1500,
 				}),
@@ -256,7 +381,7 @@ describe("parseArgs", () => {
 
 		it("accepts exact minimum boundaries", () => {
 			expect(
-				parseArgs("slowreverb", {
+				parseCommand("slowreverb", {
 					speed: 0.1,
 					pitch: 0.1,
 					echo_length: 0,
@@ -265,9 +390,10 @@ describe("parseArgs", () => {
 				}),
 			).toEqual(
 				ok({
+					kind: "slowreverb",
 					speed: 0.1,
 					pitch: 0.1,
-					echo_length: 0,
+					echoLength: 0,
 					decay: 0,
 					cutoff: 100,
 				}),
@@ -276,7 +402,7 @@ describe("parseArgs", () => {
 
 		it("accepts exact maximum boundaries", () => {
 			expect(
-				parseArgs("slowreverb", {
+				parseCommand("slowreverb", {
 					speed: 2.0,
 					pitch: 2.0,
 					echo_length: 1,
@@ -285,11 +411,27 @@ describe("parseArgs", () => {
 				}),
 			).toEqual(
 				ok({
+					kind: "slowreverb",
 					speed: 2.0,
 					pitch: 2.0,
-					echo_length: 1,
+					echoLength: 1,
 					decay: 1,
 					cutoff: 20000,
+				}),
+			);
+		});
+
+		it("normalizes negative zero", () => {
+			expect(
+				parseCommand("slowreverb", { echo_length: -0, decay: -0 }),
+			).toEqual(
+				ok({
+					kind: "slowreverb",
+					speed: 0.85,
+					pitch: 0.85,
+					echoLength: 0,
+					decay: 0,
+					cutoff: 1500,
 				}),
 			);
 		});
@@ -306,114 +448,28 @@ describe("parseArgs", () => {
 			["cutoff", 99],
 			["cutoff", 20001],
 		] as const)("rejects %s=%d as out-of-range", (optionName, value) => {
-			expect(parseArgs("slowreverb", { [optionName]: value })).toEqual(
+			expect(parseCommand("slowreverb", { [optionName]: value })).toEqual(
 				err({ optionName, problem: "out-of-range" }),
 			);
 		});
 
+		it.each(["speed", "pitch", "echo_length", "decay", "cutoff"])(
+			"rejects a non-number %s as invalid-input",
+			(optionName) => {
+				expect(parseCommand("slowreverb", { [optionName]: "1" })).toEqual(
+					err({ optionName, problem: "invalid-input" }),
+				);
+			},
+		);
+
 		it("reports the first failing option in declaration order", () => {
 			expect(
-				parseArgs("slowreverb", {
+				parseCommand("slowreverb", {
 					cutoff: 99999,
 					pitch: 5,
 					decay: -1,
 				}),
 			).toEqual(err({ optionName: "pitch", problem: "out-of-range" }));
 		});
-	});
-});
-
-describe("runCommand", () => {
-	const makeHandlers = () => {
-		const handlers = {
-			play: vi.fn(({ query }: { readonly query: string }) => `play:${query}`),
-			pause: vi.fn(() => "pause"),
-			resume: vi.fn(() => "resume"),
-			skip: vi.fn(() => "skip"),
-			shut_the_fuck_up: vi.fn(() => "shut_the_fuck_up"),
-			seek: vi.fn(
-				({ position }: { readonly position: string }) => `seek:${position}`,
-			),
-			now_playing: vi.fn(() => "now_playing"),
-			queue: vi.fn(() => "queue"),
-			clear: vi.fn(() => "clear"),
-			volume: vi.fn(
-				({ volume }: { readonly volume: number }) => `volume:${volume}`,
-			),
-			equalizer: vi.fn(
-				({ settings }: { readonly settings: string }) =>
-					`equalizer:${settings}`,
-			),
-			speed: vi.fn(
-				({
-					speed,
-					pitch,
-				}: {
-					readonly speed: number;
-					readonly pitch: number;
-				}) => `speed:${speed}:${pitch}`,
-			),
-			slowreverb: vi.fn(
-				({
-					speed,
-					pitch,
-					echo_length,
-					decay,
-					cutoff,
-				}: {
-					readonly speed: number;
-					readonly pitch: number;
-					readonly echo_length: number;
-					readonly decay: number;
-					readonly cutoff: number;
-				}) => `slowreverb:${speed}:${pitch}:${echo_length}:${decay}:${cutoff}`,
-			),
-			reset_filters: vi.fn(() => "reset_filters"),
-			outro: vi.fn(() => "outro"),
-		} satisfies CommandHandlers<string>;
-		return handlers;
-	};
-
-	it("dispatches literal commands with parsed and defaulted args", () => {
-		const handlers = makeHandlers();
-
-		expect(runCommand("play", { query: "  track  " }, handlers)).toEqual(
-			ok("play:track"),
-		);
-		expect(handlers.play).toHaveBeenCalledTimes(1);
-		expect(handlers.play).toHaveBeenCalledWith({ query: "track" });
-
-		expect(runCommand("speed", { speed: 1.5 }, handlers)).toEqual(
-			ok("speed:1.5:1"),
-		);
-		expect(handlers.speed).toHaveBeenCalledTimes(1);
-		expect(handlers.speed).toHaveBeenCalledWith({ speed: 1.5, pitch: 1.0 });
-
-		expect(runCommand("pause", {}, handlers)).toEqual(ok("pause"));
-		expect(handlers.pause).toHaveBeenCalledTimes(1);
-	});
-
-	it("dispatches when given a CommandName union value", () => {
-		const handlers = makeHandlers();
-		const runDynamic = (name: CommandName, raw: Record<string, unknown>) =>
-			runCommand(name, raw, handlers);
-
-		expect(runDynamic("volume", { volume: 80 })).toEqual(ok("volume:80"));
-		expect(handlers.volume).toHaveBeenCalledWith({ volume: 80 });
-
-		expect(runDynamic("outro", {})).toEqual(ok("outro"));
-		expect(handlers.outro).toHaveBeenCalledTimes(1);
-	});
-
-	it("returns err without invoking any handler when parsing fails", () => {
-		const handlers = makeHandlers();
-
-		expect(runCommand("volume", { volume: -5 }, handlers)).toEqual(
-			err({ optionName: "volume", problem: "out-of-range" }),
-		);
-
-		for (const handler of Object.values(handlers)) {
-			expect(handler).not.toHaveBeenCalled();
-		}
 	});
 });
