@@ -208,26 +208,36 @@ type NumberOptionSpec =
 
 type MinValue = { readonly kind: "gte" | "gt"; readonly value: number };
 
-type ParseError = "invalid-input" | "out-of-range";
-
 type OptionError = {
 	readonly optionName: string;
 	readonly problem: ParseError;
 };
 
+type ParseError = "invalid-input" | "out-of-range";
+
 type RawArgs = Readonly<Record<string, unknown>>;
+
+type ParsedCommand =
+	| {
+			readonly command: Extract<Command, { readonly kind: "play" }>;
+			readonly guard: "new-or-existing-session";
+	  }
+	| {
+			readonly command: Exclude<Command, { readonly kind: "play" }>;
+			readonly guard: "existing-session";
+	  };
 
 const parseCommand = (
 	name: CommandName,
 	rawArgs: RawArgs,
-): Result<Command, OptionError> => {
+): Result<ParsedCommand, OptionError> => {
 	switch (name) {
 		case "play": {
 			const [queryOption] = COMMAND_SPECS[name].options;
 
 			return parseStringOption(rawArgs, queryOption).map((query) => ({
-				kind: name,
-				query,
+				guard: COMMAND_SPECS[name].guard,
+				command: { kind: name, query },
 			}));
 		}
 
@@ -235,8 +245,8 @@ const parseCommand = (
 			const [positionOption] = COMMAND_SPECS[name].options;
 
 			return parseStringOption(rawArgs, positionOption).map((position) => ({
-				kind: name,
-				position,
+				guard: COMMAND_SPECS[name].guard,
+				command: { kind: name, position },
 			}));
 		}
 
@@ -244,8 +254,8 @@ const parseCommand = (
 			const [volumeOption] = COMMAND_SPECS[name].options;
 
 			return parseNumberOption(rawArgs, volumeOption).map((volume) => ({
-				kind: name,
-				volume,
+				guard: COMMAND_SPECS[name].guard,
+				command: { kind: name, volume },
 			}));
 		}
 
@@ -253,8 +263,8 @@ const parseCommand = (
 			const [settingsOption] = COMMAND_SPECS[name].options;
 
 			return parseStringOption(rawArgs, settingsOption).map((settings) => ({
-				kind: name,
-				settings,
+				guard: COMMAND_SPECS[name].guard,
+				command: { kind: name, settings },
 			}));
 		}
 
@@ -268,9 +278,12 @@ const parseCommand = (
 			if (pitch.isErr()) return err(pitch.error);
 
 			return ok({
-				kind: name,
-				speed: speed.value,
-				pitch: pitch.value,
+				guard: COMMAND_SPECS[name].guard,
+				command: {
+					kind: name,
+					speed: speed.value,
+					pitch: pitch.value,
+				},
 			});
 		}
 
@@ -299,12 +312,15 @@ const parseCommand = (
 			if (cutoff.isErr()) return err(cutoff.error);
 
 			return ok({
-				kind: name,
-				speed: speed.value,
-				pitch: pitch.value,
-				echoLength: echoLength.value,
-				decay: decay.value,
-				cutoff: cutoff.value,
+				guard: COMMAND_SPECS[name].guard,
+				command: {
+					kind: name,
+					speed: speed.value,
+					pitch: pitch.value,
+					echoLength: echoLength.value,
+					decay: decay.value,
+					cutoff: cutoff.value,
+				},
 			});
 		}
 
@@ -317,7 +333,10 @@ const parseCommand = (
 		case "clear":
 		case "reset_filters":
 		case "outro":
-			return ok({ kind: name });
+			return ok({
+				guard: COMMAND_SPECS[name].guard,
+				command: { kind: name },
+			});
 	}
 };
 
@@ -381,15 +400,15 @@ const checkMax = (
 	return value > max ? err("out-of-range") : ok(value);
 };
 
-const isCommandName = (name: string): name is CommandName =>
-	Object.hasOwn(COMMAND_SPECS, name);
-
 const toDiscordCommandsJson = (
 	specs: Readonly<Record<CommandName, CommandSpec>>,
 ): RESTPostAPIChatInputApplicationCommandsJSONBody[] =>
 	Object.keys(specs)
 		.filter(isCommandName)
 		.map((name) => toDiscordCommand(name, specs[name]));
+
+const isCommandName = (name: string): name is CommandName =>
+	Object.hasOwn(COMMAND_SPECS, name);
 
 const toDiscordCommand = (
 	name: CommandName,
@@ -440,6 +459,7 @@ export {
 	type CommandSpec,
 	type OptionError,
 	type OptionSpec,
+	type ParsedCommand,
 	type ParseError,
 	parseCommand,
 	toDiscordCommandsJson,

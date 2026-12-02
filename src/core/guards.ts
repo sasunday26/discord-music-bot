@@ -3,20 +3,6 @@ import { err, ok, type Result } from "./result.ts";
 
 type GuardPolicy = "existing-session" | "new-or-existing-session";
 
-const evaluateGuardPolicy = (
-	policy: GuardPolicy,
-	session: GuildSession | undefined,
-	ctx: CommandCtx,
-): Result<GuardOutcome, GuardError> => {
-	switch (policy) {
-		case "existing-session":
-			return guardExistingSession(session, ctx);
-
-		case "new-or-existing-session":
-			return guardNewOrExistingSession(session, ctx);
-	}
-};
-
 type GuardOutcome =
 	| {
 			readonly kind: "new-session";
@@ -107,8 +93,9 @@ const requireHomeChannel = (
 		: err("different-text-channel");
 
 export {
-	evaluateGuardPolicy,
 	type GuardError,
 	type GuardOutcome,
 	type GuardPolicy,
+	guardExistingSession,
+	guardNewOrExistingSession,
 };

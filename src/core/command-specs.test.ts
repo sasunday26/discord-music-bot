@@ -204,24 +204,26 @@ describe("toDiscordCommandsJson", () => {
 describe("parseCommand", () => {
 	describe.each(ARGLESS_COMMANDS)("%s", (name) => {
 		it("parses empty rawArgs", () => {
-			expect(parseCommand(name, {})).toEqual(ok({ kind: name }));
+			expect(parseCommand(name, {})).toEqual(
+				ok({ guard: "existing-session", command: { kind: name } }),
+			);
 		});
 
 		it("ignores unknown extra keys", () => {
 			expect(parseCommand(name, { extra: "ignored", count: 1 })).toEqual(
-				ok({ kind: name }),
+				ok({ guard: "existing-session", command: { kind: name } }),
 			);
 		});
 	});
 
 	describe.each([
-		["play", "query"],
-		["seek", "position"],
-		["equalizer", "settings"],
-	] as const)("%s (%s)", (name, optionName) => {
+		["play", "query", "new-or-existing-session"],
+		["seek", "position", "existing-session"],
+		["equalizer", "settings", "existing-session"],
+	] as const)("%s (%s)", (name, optionName, guard) => {
 		it("trims surrounding whitespace and keeps inner whitespace", () => {
 			expect(parseCommand(name, { [optionName]: "  hello world  " })).toEqual(
-				ok({ kind: name, [optionName]: "hello world" }),
+				ok({ guard, command: { kind: name, [optionName]: "hello world" } }),
 			);
 		});
 
@@ -244,7 +246,7 @@ describe("parseCommand", () => {
 	describe("volume", () => {
 		it.each([0, 50, 1000])("accepts %d", (volume) => {
 			expect(parseCommand("volume", { volume })).toEqual(
-				ok({ kind: "volume", volume }),
+				ok({ guard: "existing-session", command: { kind: "volume", volume } }),
 			);
 		});
 
@@ -277,7 +279,10 @@ describe("parseCommand", () => {
 
 		it("normalizes negative zero", () => {
 			expect(parseCommand("volume", { volume: -0 })).toEqual(
-				ok({ kind: "volume", volume: 0 }),
+				ok({
+					guard: "existing-session",
+					command: { kind: "volume", volume: 0 },
+				}),
 			);
 		});
 
@@ -294,26 +299,40 @@ describe("parseCommand", () => {
 	describe("speed", () => {
 		it("defaults pitch to 1.0 when omitted", () => {
 			expect(parseCommand("speed", { speed: 1.5 })).toEqual(
-				ok({ kind: "speed", speed: 1.5, pitch: 1.0 }),
+				ok({
+					guard: "existing-session",
+					command: { kind: "speed", speed: 1.5, pitch: 1.0 },
+				}),
 			);
 		});
 
 		it("defaults pitch to 1.0 when explicitly undefined", () => {
 			expect(parseCommand("speed", { speed: 1.5, pitch: undefined })).toEqual(
-				ok({ kind: "speed", speed: 1.5, pitch: 1.0 }),
+				ok({
+					guard: "existing-session",
+					command: { kind: "speed", speed: 1.5, pitch: 1.0 },
+				}),
 			);
 		});
 
 		it("accepts explicit speed and pitch", () => {
 			expect(parseCommand("speed", { speed: 1.25, pitch: 0.9 })).toEqual(
-				ok({ kind: "speed", speed: 1.25, pitch: 0.9 }),
+				ok({
+					guard: "existing-session",
+					command: { kind: "speed", speed: 1.25, pitch: 0.9 },
+				}),
 			);
 		});
 
 		it("accepts values just above zero and has no upper bound", () => {
 			expect(
 				parseCommand("speed", { speed: Number.MIN_VALUE, pitch: 1e6 }),
-			).toEqual(ok({ kind: "speed", speed: Number.MIN_VALUE, pitch: 1e6 }));
+			).toEqual(
+				ok({
+					guard: "existing-session",
+					command: { kind: "speed", speed: Number.MIN_VALUE, pitch: 1e6 },
+				}),
+			);
 		});
 
 		it("rejects a missing speed as invalid-input", () => {
@@ -354,12 +373,15 @@ describe("parseCommand", () => {
 		it("applies all defaults when rawArgs is empty", () => {
 			expect(parseCommand("slowreverb", {})).toEqual(
 				ok({
-					kind: "slowreverb",
-					speed: 0.85,
-					pitch: 0.85,
-					echoLength: 0.15,
-					decay: 0.4,
-					cutoff: 1500,
+					guard: "existing-session",
+					command: {
+						kind: "slowreverb",
+						speed: 0.85,
+						pitch: 0.85,
+						echoLength: 0.15,
+						decay: 0.4,
+						cutoff: 1500,
+					},
 				}),
 			);
 		});
@@ -369,12 +391,15 @@ describe("parseCommand", () => {
 				parseCommand("slowreverb", { echo_length: 0.5, echoLength: 0.9 }),
 			).toEqual(
 				ok({
-					kind: "slowreverb",
-					speed: 0.85,
-					pitch: 0.85,
-					echoLength: 0.5,
-					decay: 0.4,
-					cutoff: 1500,
+					guard: "existing-session",
+					command: {
+						kind: "slowreverb",
+						speed: 0.85,
+						pitch: 0.85,
+						echoLength: 0.5,
+						decay: 0.4,
+						cutoff: 1500,
+					},
 				}),
 			);
 		});
@@ -390,12 +415,15 @@ describe("parseCommand", () => {
 				}),
 			).toEqual(
 				ok({
-					kind: "slowreverb",
-					speed: 0.1,
-					pitch: 0.1,
-					echoLength: 0,
-					decay: 0,
-					cutoff: 100,
+					guard: "existing-session",
+					command: {
+						kind: "slowreverb",
+						speed: 0.1,
+						pitch: 0.1,
+						echoLength: 0,
+						decay: 0,
+						cutoff: 100,
+					},
 				}),
 			);
 		});
@@ -411,12 +439,15 @@ describe("parseCommand", () => {
 				}),
 			).toEqual(
 				ok({
-					kind: "slowreverb",
-					speed: 2.0,
-					pitch: 2.0,
-					echoLength: 1,
-					decay: 1,
-					cutoff: 20000,
+					guard: "existing-session",
+					command: {
+						kind: "slowreverb",
+						speed: 2.0,
+						pitch: 2.0,
+						echoLength: 1,
+						decay: 1,
+						cutoff: 20000,
+					},
 				}),
 			);
 		});
@@ -426,12 +457,15 @@ describe("parseCommand", () => {
 				parseCommand("slowreverb", { echo_length: -0, decay: -0 }),
 			).toEqual(
 				ok({
-					kind: "slowreverb",
-					speed: 0.85,
-					pitch: 0.85,
-					echoLength: 0,
-					decay: 0,
-					cutoff: 1500,
+					guard: "existing-session",
+					command: {
+						kind: "slowreverb",
+						speed: 0.85,
+						pitch: 0.85,
+						echoLength: 0,
+						decay: 0,
+						cutoff: 1500,
+					},
 				}),
 			);
 		});
